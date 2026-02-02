@@ -10,6 +10,16 @@ A CLI tool to track your job applications. Scrapes job postings, summarizes them
 - **Track status** through the application lifecycle
 - **Philosophical quotes** to keep you motivated (optional)
 
+## Runs Locally (No GPU Required)
+
+Applied runs locally on a standard laptop or desktop.
+It was developed and tested on a 2021 MacBook Pro (M1, 16GB RAM) and does not require a GPU.
+
+## Your Data Stays on Your Machine
+
+All application data, resumes, and cover letters are stored locally in `~/.applied/`.
+Nothing is sent to external servers. Your job search is your business.
+
 ## Requirements
 
 - Python 3.9+
@@ -66,6 +76,17 @@ applied add https://company.com/jobs/123 \
 
 ```bash
 applied list
+```
+
+```
+┏━━━━┳━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━┓
+┃ ID ┃ Date       ┃ Employer             ┃ Title                ┃ Status       ┃ Resume          ┃ Cover           ┃
+┡━━━━╇━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━┩
+│ 1  │ 2024-01-15 │ Acme Corp            │ Dynamite Tester      │ interviewing │ resume.pdf      │ cover.pdf       │
+│ 2  │ 2024-01-14 │ Umbrella Corporation │ Security Consultant  │ applied      │ resume_v2.pdf   │ -               │
+│ 3  │ 2024-01-10 │ Initech              │ TPS Report Analyst   │ rejected     │ -               │ -               │
+│ 4  │ 2024-01-08 │ Stark Industries     │ Rocket Engineer      │ offer        │ resume.pdf      │ stark_cover.pdf │
+└────┴────────────┴──────────────────────┴──────────────────────┴──────────────┴─────────────────┴─────────────────┘
 ```
 
 ### View details

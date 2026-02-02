@@ -7,6 +7,60 @@ import requests
 from bs4 import BeautifulSoup
 
 
+def _extract_ashby_info(url: str) -> tuple[str, str] | None:
+    """Extract company and job ID from Ashby URL."""
+    # https://jobs.ashbyhq.com/{company}/{job_id}
+    parsed = urlparse(url)
+    if "ashbyhq.com" not in parsed.netloc:
+        return None
+
+    parts = parsed.path.strip("/").split("/")
+    if len(parts) >= 2:
+        return parts[0], parts[1]
+    return None
+
+
+def _fetch_ashby_job(company: str, job_id: str, timeout: int = 30) -> str | None:
+    """Fetch job content from Ashby job board page."""
+    url = f"https://jobs.ashbyhq.com/{company}/{job_id}"
+    headers = {
+        "User-Agent": (
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) "
+            "Chrome/120.0.0.0 Safari/537.36"
+        )
+    }
+
+    try:
+        response = requests.get(url, headers=headers, timeout=timeout)
+        if response.status_code != 200:
+            return None
+
+        soup = BeautifulSoup(response.content, "html.parser")
+        parts = []
+
+        # Extract from title tag: "Job Title @ Company"
+        title_tag = soup.find("title")
+        if title_tag and "@" in title_tag.text:
+            title_text = title_tag.text.strip()
+            job_title, employer = title_text.rsplit("@", 1)
+            parts.append(f"Employer: {employer.strip()}")
+            parts.append(f"Title: {job_title.strip()}")
+
+        # Extract description from meta tag
+        meta_desc = soup.find("meta", {"name": "description"})
+        if meta_desc and meta_desc.get("content"):
+            parts.append(meta_desc["content"])
+
+        if parts:
+            return "\n".join(parts)
+
+    except Exception:
+        pass
+
+    return None
+
+
 def _extract_greenhouse_id(url: str) -> str | None:
     """Extract Greenhouse job ID from URL."""
     # Check for gh_jid parameter
@@ -79,6 +133,13 @@ def fetch_job_page(url: str, timeout: int = 30) -> str:
 
     Returns the extracted text from the page.
     """
+    # Try Ashby API first
+    ashby_info = _extract_ashby_info(url)
+    if ashby_info:
+        content = _fetch_ashby_job(ashby_info[0], ashby_info[1], timeout)
+        if content:
+            return content
+
     headers = {
         "User-Agent": (
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
