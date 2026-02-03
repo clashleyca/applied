@@ -6,7 +6,8 @@ import click
 from rich.console import Console
 from rich.table import Table
 
-from . import config, db, scraper, storage, summarizer
+from . import config, db, scraper, storage
+from .summarizer import get_philosophical_quote
 
 console = Console()
 
@@ -27,7 +28,7 @@ def print_quote(ctx, result):
     """Print a philosophical quote after each command."""
     if not config.get("quotes", True):
         return
-    quote = summarizer.get_philosophical_quote()
+    quote = get_philosophical_quote()
     if quote:
         console.print()
         console.print(f"[dim italic]{quote}[/dim italic]")
@@ -48,24 +49,16 @@ def add(url: str | None, employer: str | None, title: str | None, resume: str | 
     raw_content = None
     auto_employer = None
     auto_title = None
-    summary_text = None
 
     if url:
         console.print(f"[blue]Fetching job posting from {url}...[/blue]")
         try:
-            raw_content = scraper.fetch_job_page(url)
+            scraped = scraper.fetch_job_page(url)
+            raw_content = scraped.raw_content
+            auto_employer = scraped.employer
+            auto_title = scraped.title
         except Exception as e:
             console.print(f"[yellow]Warning: Could not fetch page: {e}[/yellow]")
-
-        if raw_content:
-            console.print("[blue]Analyzing job posting with Ollama...[/blue]")
-            job_summary = summarizer.summarize_job(raw_content)
-            auto_employer = job_summary.employer
-            auto_title = job_summary.title
-            summary_text = job_summary.summary
-
-            if not any([auto_employer, auto_title, summary_text]):
-                console.print("[yellow]Note: Ollama summarization unavailable or returned no results[/yellow]")
 
     # Use provided values, fall back to auto-detected
     final_employer = employer or auto_employer
@@ -98,7 +91,7 @@ def add(url: str | None, employer: str | None, title: str | None, resume: str | 
         url=url or "",
         employer=final_employer,
         title=final_title,
-        summary=summary_text,
+        summary=None,
         raw_content=raw_content,
         resume_path=resume_path,
         resume_name=resume_name,
@@ -126,7 +119,7 @@ def list_apps():
     table.add_column("ID", style="dim", width=4)
     table.add_column("Date", width=10)
     table.add_column("Employer", width=20)
-    table.add_column("Title", width=20)
+    table.add_column("Title", width=35)
     table.add_column("Status", width=12)
     table.add_column("Resume", width=15)
     table.add_column("Cover", width=15)

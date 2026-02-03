@@ -33,3 +33,4 @@ Thumbs.db
 
 # Project specific
 *.db
+quotes_ollama.py

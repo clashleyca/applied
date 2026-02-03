@@ -1,29 +1,18 @@
 # applied
 
-A CLI tool to track your job applications. Scrapes job postings, summarizes them with local AI, and stores everything in a local SQLite database.
+A CLI tool to track your job applications. Scrapes job postings, extracts employer and title from URLs, and stores everything in a local SQLite database.
 
 ## Features
 
 - **Add applications** from URLs or manually with employer/title
-- **Auto-extract** job details using Ollama (local LLM)
+- **Auto-extract** employer and job title from Greenhouse, Ashby, and other job board URLs
 - **Store resumes and cover letters** with each application (compressed)
 - **Track status** through the application lifecycle
-- **Philosophical quotes** to keep you motivated (optional)
-
-## Runs Locally (No GPU Required)
-
-Applied runs locally on a standard laptop or desktop.
-It was developed and tested on a 2021 MacBook Pro (M1, 16GB RAM) and does not require a GPU.
-
-## Your Data Stays on Your Machine
-
-All application data, resumes, and cover letters are stored locally in `~/.applied/`.
-Nothing is sent to external servers. Your job search is your business.
+- **Local storage** - all data stays on your machine
 
 ## Requirements
 
 - Python 3.9+
-- [Ollama](https://ollama.ai) (optional, for job summarization)
 
 ## Installation
 
@@ -39,23 +28,25 @@ cd applied
 pip install -e .
 ```
 
-### Setting up Ollama (optional)
+## Supported Job Boards
 
-For automatic job posting analysis, install Ollama and pull a model:
+Employer and title are automatically extracted from:
 
-```bash
-# Install Ollama from https://ollama.ai
-ollama pull llama3.2
-```
+- **Greenhouse** - `job-boards.greenhouse.io/{company}/jobs/{id}` or `?gh_jid=` parameter
+- **Ashby** - `jobs.ashbyhq.com/{company}/{id}` or `?ashby_jid=` parameter
+- **Company career sites** - `careers.{company}.com` or `jobs.{company}.com`
+
+For other URLs, employer is extracted from the domain when possible.
 
 ## Usage
 
 ### Add an application
 
-From a job posting URL (fetches and analyzes the page):
+From a job posting URL:
 
 ```bash
-applied add https://company.com/jobs/123
+applied add https://jobs.ashbyhq.com/docker/669cedbe-f86e-4d65
+applied add https://job-boards.greenhouse.io/figma/jobs/5691886004
 ```
 
 Manually with details:

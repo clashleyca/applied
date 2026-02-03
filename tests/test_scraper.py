@@ -2,7 +2,11 @@
 
 import pytest
 
-from applied.scraper import _extract_ashby_info, _extract_greenhouse_id
+from applied.scraper import (
+    _extract_ashby_info,
+    _extract_employer_from_url,
+    _extract_greenhouse_id,
+)
 
 
 class TestExtractAshbyInfo:
@@ -33,6 +37,57 @@ class TestExtractAshbyInfo:
         result = _extract_ashby_info(url)
 
         assert result is None
+
+    def test_extracts_embedded_ashby_jid(self):
+        url = "https://chronosphere.io/careers/?ashby_jid=3e3cad7d-436a-4bcb-aa92-fa60e26d3c09"
+
+        result = _extract_ashby_info(url)
+
+        assert result == (None, "3e3cad7d-436a-4bcb-aa92-fa60e26d3c09")
+
+
+class TestExtractEmployerFromUrl:
+    def test_greenhouse_direct_url(self):
+        url = "https://job-boards.greenhouse.io/figma/jobs/5691886004"
+
+        result = _extract_employer_from_url(url)
+
+        assert result == "Figma"
+
+    def test_greenhouse_embedded_url(self):
+        url = "https://www.samsara.com/company/careers/roles/7356410?gh_jid=7356410"
+
+        result = _extract_employer_from_url(url)
+
+        assert result == "Samsara"
+
+    def test_ashby_direct_url(self):
+        url = "https://jobs.ashbyhq.com/docker/669cedbe-f86e-4d65-abaa-c6611cb0d2ff"
+
+        result = _extract_employer_from_url(url)
+
+        assert result == "Docker"
+
+    def test_ashby_embedded_url(self):
+        url = "https://chronosphere.io/careers/?ashby_jid=3e3cad7d-436a-4bcb-aa92-fa60e26d3c09"
+
+        result = _extract_employer_from_url(url)
+
+        assert result == "Chronosphere"
+
+    def test_careers_subdomain(self):
+        url = "https://careers.cisco.com/global/en/job/2004239"
+
+        result = _extract_employer_from_url(url)
+
+        assert result == "Cisco"
+
+    def test_normalizes_dashes_to_spaces(self):
+        url = "https://job-boards.greenhouse.io/some-cool-company/jobs/123"
+
+        result = _extract_employer_from_url(url)
+
+        assert result == "Some Cool Company"
 
 
 class TestExtractGreenhouseId:

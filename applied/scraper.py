@@ -1,28 +1,99 @@
 """Job page scraping and text extraction."""
 
 import re
+from dataclasses import dataclass
 from urllib.parse import parse_qs, urlparse
 
 import requests
 from bs4 import BeautifulSoup
 
 
-def _extract_ashby_info(url: str) -> tuple[str, str] | None:
-    """Extract company and job ID from Ashby URL."""
-    # https://jobs.ashbyhq.com/{company}/{job_id}
-    parsed = urlparse(url)
-    if "ashbyhq.com" not in parsed.netloc:
-        return None
+@dataclass
+class ScrapedJob:
+    """Scraped job information."""
+    raw_content: str
+    employer: str | None = None
+    title: str | None = None
 
-    parts = parsed.path.strip("/").split("/")
-    if len(parts) >= 2:
-        return parts[0], parts[1]
+
+def _extract_employer_from_url(url: str) -> str | None:
+    """Extract employer name from URL patterns."""
+    parsed = urlparse(url)
+    host = parsed.netloc.lower()
+    path = parsed.path
+
+    # job-boards.greenhouse.io/{company}/jobs/{id}
+    if "job-boards.greenhouse.io" in host:
+        parts = path.strip("/").split("/")
+        if parts:
+            return _normalize_employer(parts[0])
+
+    # jobs.ashbyhq.com/{company}/{id}
+    if "ashbyhq.com" in host:
+        parts = path.strip("/").split("/")
+        if parts:
+            return _normalize_employer(parts[0])
+
+    # {company}.com/...?gh_jid= or ?ashby_jid= (embedded job boards)
+    params = parse_qs(parsed.query)
+    if "gh_jid" in params or "ashby_jid" in params:
+        return _extract_company_from_domain(host)
+
+    # careers.{company}.com or jobs.{company}.com
+    if host.startswith("careers.") or host.startswith("jobs."):
+        parts = host.split(".")
+        if len(parts) >= 2:
+            return _normalize_employer(parts[1])
+
     return None
 
 
-def _fetch_ashby_job(company: str, job_id: str, timeout: int = 30) -> str | None:
+def _extract_company_from_domain(host: str) -> str | None:
+    """Extract company name from domain like www.samsara.com -> samsara."""
+    # Remove www. prefix
+    if host.startswith("www."):
+        host = host[4:]
+
+    # Get first part of domain
+    parts = host.split(".")
+    if parts:
+        return _normalize_employer(parts[0])
+    return None
+
+
+def _normalize_employer(name: str) -> str:
+    """Normalize employer name: capitalize, handle dashes."""
+    # Replace dashes/underscores with spaces and title case
+    name = name.replace("-", " ").replace("_", " ")
+    return name.title()
+
+
+def _extract_ashby_info(url: str) -> tuple[str, str] | None:
+    """Extract company and job ID from Ashby URL."""
+    parsed = urlparse(url)
+
+    # Direct Ashby URL: jobs.ashbyhq.com/{company}/{job_id}
+    if "ashbyhq.com" in parsed.netloc:
+        parts = parsed.path.strip("/").split("/")
+        if len(parts) >= 2:
+            return parts[0], parts[1]
+
+    # Embedded Ashby: {domain}/?ashby_jid={id}
+    params = parse_qs(parsed.query)
+    if "ashby_jid" in params:
+        return None, params["ashby_jid"][0]
+
+    return None
+
+
+def _fetch_ashby_job(company: str | None, job_id: str, timeout: int = 30) -> ScrapedJob | None:
     """Fetch job content from Ashby job board page."""
-    url = f"https://jobs.ashbyhq.com/{company}/{job_id}"
+    if company:
+        url = f"https://jobs.ashbyhq.com/{company}/{job_id}"
+    else:
+        # For embedded Ashby, we need to use the API
+        url = f"https://jobs.ashbyhq.com/api/non-user-graphql?op=ApiJobPosting"
+
     headers = {
         "User-Agent": (
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
@@ -32,28 +103,35 @@ def _fetch_ashby_job(company: str, job_id: str, timeout: int = 30) -> str | None
     }
 
     try:
-        response = requests.get(url, headers=headers, timeout=timeout)
-        if response.status_code != 200:
-            return None
+        if company:
+            response = requests.get(url, headers=headers, timeout=timeout)
+            if response.status_code != 200:
+                return None
 
-        soup = BeautifulSoup(response.content, "html.parser")
-        parts = []
+            soup = BeautifulSoup(response.content, "html.parser")
+            parts = []
+            employer = None
+            title = None
 
-        # Extract from title tag: "Job Title @ Company"
-        title_tag = soup.find("title")
-        if title_tag and "@" in title_tag.text:
-            title_text = title_tag.text.strip()
-            job_title, employer = title_text.rsplit("@", 1)
-            parts.append(f"Employer: {employer.strip()}")
-            parts.append(f"Title: {job_title.strip()}")
+            # Extract from title tag: "Job Title @ Company"
+            title_tag = soup.find("title")
+            if title_tag and "@" in title_tag.text:
+                title_text = title_tag.text.strip()
+                job_title, emp = title_text.rsplit("@", 1)
+                employer = emp.strip()
+                title = job_title.strip()
 
-        # Extract description from meta tag
-        meta_desc = soup.find("meta", {"name": "description"})
-        if meta_desc and meta_desc.get("content"):
-            parts.append(meta_desc["content"])
+            # Extract description from meta tag
+            meta_desc = soup.find("meta", {"name": "description"})
+            if meta_desc and meta_desc.get("content"):
+                parts.append(meta_desc["content"])
 
-        if parts:
-            return "\n".join(parts)
+            if parts or title:
+                return ScrapedJob(
+                    raw_content="\n".join(parts) if parts else "",
+                    employer=employer,
+                    title=title,
+                )
 
     except Exception:
         pass
@@ -77,10 +155,27 @@ def _extract_greenhouse_id(url: str) -> str | None:
     return None
 
 
-def _fetch_greenhouse_job(job_id: str, timeout: int = 30) -> str | None:
+def _extract_greenhouse_company(url: str) -> str | None:
+    """Extract company from Greenhouse URL."""
+    parsed = urlparse(url)
+
+    # job-boards.greenhouse.io/{company}/jobs/{id}
+    if "job-boards.greenhouse.io" in parsed.netloc:
+        parts = parsed.path.strip("/").split("/")
+        if parts:
+            return _normalize_employer(parts[0])
+
+    # boards.greenhouse.io/{company}/jobs/{id}
+    if "boards.greenhouse.io" in parsed.netloc:
+        parts = parsed.path.strip("/").split("/")
+        if parts and parts[0] != "embed":
+            return _normalize_employer(parts[0])
+
+    return None
+
+
+def _fetch_greenhouse_job(job_id: str, url: str, timeout: int = 30) -> ScrapedJob | None:
     """Fetch job content from Greenhouse job board."""
-    # Try the job board page which has the full description
-    board_url = f"https://boards.greenhouse.io/embed/job_board/js?for=&b=&job_id={job_id}"
     headers = {
         "User-Agent": (
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
@@ -89,6 +184,9 @@ def _fetch_greenhouse_job(job_id: str, timeout: int = 30) -> str | None:
         )
     }
 
+    # Try to get employer from URL first
+    employer = _extract_greenhouse_company(url) or _extract_employer_from_url(url)
+
     try:
         # Try fetching from greenhouse API
         api_url = f"https://boards-api.greenhouse.io/v1/boards/embed/jobs/{job_id}"
@@ -96,15 +194,20 @@ def _fetch_greenhouse_job(job_id: str, timeout: int = 30) -> str | None:
         if response.status_code == 200:
             data = response.json()
             parts = []
-            if data.get("title"):
-                parts.append(f"Title: {data['title']}")
+            title = data.get("title")
+
             if data.get("location", {}).get("name"):
                 parts.append(f"Location: {data['location']['name']}")
             if data.get("content"):
                 soup = BeautifulSoup(data["content"], "html.parser")
                 parts.append(soup.get_text(separator="\n", strip=True))
-            if parts:
-                return "\n".join(parts)
+
+            if parts or title:
+                return ScrapedJob(
+                    raw_content="\n".join(parts) if parts else "",
+                    employer=employer,
+                    title=title,
+                )
     except Exception:
         pass
 
@@ -122,24 +225,45 @@ def _fetch_greenhouse_job(job_id: str, timeout: int = 30) -> str | None:
 
         text = soup.get_text(separator="\n", strip=True)
         lines = [line.strip() for line in text.split("\n") if line.strip()]
-        return "\n".join(lines)
+
+        return ScrapedJob(
+            raw_content="\n".join(lines),
+            employer=employer,
+            title=None,
+        )
     except Exception:
         return None
 
 
-def fetch_job_page(url: str, timeout: int = 30) -> str:
+def fetch_job_page(url: str, timeout: int = 30) -> ScrapedJob:
     """
     Fetch a job posting URL and extract the text content.
 
-    Returns the extracted text from the page.
+    Returns a ScrapedJob with extracted employer, title, and raw content.
     """
-    # Try Ashby API first
+    # Extract employer from URL first (works for all supported patterns)
+    url_employer = _extract_employer_from_url(url)
+
+    # Try Ashby first
     ashby_info = _extract_ashby_info(url)
     if ashby_info:
-        content = _fetch_ashby_job(ashby_info[0], ashby_info[1], timeout)
-        if content:
-            return content
+        result = _fetch_ashby_job(ashby_info[0], ashby_info[1], timeout)
+        if result:
+            # Prefer scraped employer, fall back to URL-extracted
+            if not result.employer:
+                result.employer = url_employer
+            return result
 
+    # Try Greenhouse
+    gh_id = _extract_greenhouse_id(url)
+    if gh_id:
+        result = _fetch_greenhouse_job(gh_id, url, timeout)
+        if result:
+            if not result.employer:
+                result.employer = url_employer
+            return result
+
+    # Generic scraping
     headers = {
         "User-Agent": (
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
@@ -152,6 +276,17 @@ def fetch_job_page(url: str, timeout: int = 30) -> str:
     response.raise_for_status()
 
     soup = BeautifulSoup(response.content, "html.parser")
+
+    # Try to extract title from page
+    title = None
+    title_tag = soup.find("title")
+    if title_tag:
+        title_text = title_tag.text.strip()
+        # Common patterns: "Job Title | Company" or "Job Title - Company" or "Job Title @ Company"
+        for sep in [" | ", " - ", " @ ", " – "]:
+            if sep in title_text:
+                title = title_text.split(sep)[0].strip()
+                break
 
     # Remove script and style elements
     for element in soup(["script", "style", "nav", "header", "footer", "aside"]):
@@ -188,14 +323,10 @@ def fetch_job_page(url: str, timeout: int = 30) -> str:
 
     # Clean up excessive whitespace
     lines = [line.strip() for line in text.split("\n") if line.strip()]
-    text = "\n".join(lines)
+    raw_content = "\n".join(lines)
 
-    # If content is empty or too short, try Greenhouse fallback
-    if len(text) < 100:
-        gh_id = _extract_greenhouse_id(url)
-        if gh_id:
-            gh_content = _fetch_greenhouse_job(gh_id, timeout)
-            if gh_content and len(gh_content) > len(text):
-                return gh_content
-
-    return text
+    return ScrapedJob(
+        raw_content=raw_content,
+        employer=url_employer,
+        title=title,
+    )
